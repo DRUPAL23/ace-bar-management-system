@@ -71,7 +71,7 @@ def create_sale(payload: SaleCreate, db: Session = Depends(get_db), actor: Actor
     db.rollback()
     try:
         with db.begin():
-            sale=Sale(organization_id=actor.organization_id,branch_id=actor.branch_id,cashier_user_id=actor.user_id,subtotal=subtotal,discount=payload.discount,total=total)
+            sale=Sale(organization_id=actor.organization_id,branch_id=actor.branch_id,cashier_user_id=actor.user_id,status="pending_payment" if any(p.method=="mpesa" for p in payload.payments) else "completed",subtotal=subtotal,discount=payload.discount,total=total)
             db.add(sale); db.flush()
             for line,product,stock_qty,price,line_total in computed:
                 balance=db.scalar(select(InventoryBalance).where(InventoryBalance.organization_id==actor.organization_id,InventoryBalance.branch_id==actor.branch_id,InventoryBalance.product_id==product.id).with_for_update())
