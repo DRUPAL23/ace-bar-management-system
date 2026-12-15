@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from app.config import settings
 from app.database import get_db
 from app.models import Product, InventoryBalance, InventoryMovement, Sale, SaleItem, Payment
-from app.schemas import ProductCreate, ProductRead, ReceiveStock, SaleCreate
+from app.schemas import ProductCreate, ProductRead, ReceiveStock, SaleCreate, OfflineStockSync
 from app.security import Actor, current_actor, require_roles
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -87,6 +87,72 @@ def create_sale(payload: SaleCreate, db: Session = Depends(get_db), actor: Actor
     except Exception:
         db.rollback(); raise HTTPException(500,"Sale could not be committed")
     return {"sale_id":sale_id,"subtotal":str(subtotal),"discount":str(payload.discount),"total":str(total),"payment_status":"pending_verification" if any(p.method=="mpesa" for p in payload.payments) else "recorded"}
+
+
+
+@app.get(settings.api_v1_prefix + "/inventory/balances")
+def inventory_balances(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
+    rows = db.execute(
+        select(InventoryBalance.product_id, InventoryBalance.quantity)
+        .where(InventoryBalance.organization_id == actor.organization_id, InventoryBalance.branch_id == actor.branch_id)
+    ).all()
+    return [{"product_id": row.product_id, "quantity": str(row.quantity)} for row in rows]
+
+
+@app.post(settings.api_v1_prefix + "/inventory/offline-sync")
+def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_db), actor: Actor = Depends(require_roles("business_owner", "manager", "bartender", "cashier"))):
+    # One batch is atomic: a rejected event rolls back the entire batch so the client can reconcile safely.
+    db.rollback()
+    results = []
+    try:
+        with db.begin():
+            for event in payload.movements:
+                existing = db.scalar(select(InventoryMovement).where(InventoryMovement.client_event_id == event.event_id))
+                if existing:
+                    results.append({"event_id": event.event_id, "status": "duplicate"})
+                    continue
+                product = db.scalar(select(Product).where(
+                    Product.id == event.product_id,
+                    Product.organization_id == actor.organization_id,
+                    Product.is_active.is_(True)
+                ))
+                if not product:
+                    raise HTTPException(404, f"Product not found for event {event.event_id}")
+                if event.quantity_delta == 0:
+                    raise HTTPException(422, f"Movement quantity cannot be zero: {event.event_id}")
+                if event.movement_type in ("purchase_receipt", "opening_balance") and event.quantity_delta < 0:
+                    raise HTTPException(422, "Receipts and opening balances must increase stock")
+                if event.movement_type in ("stock_issue", "wastage") and event.quantity_delta > 0:
+                    raise HTTPException(422, "Issues and wastage must decrease stock")
+                balance = db.scalar(select(InventoryBalance).where(
+                    InventoryBalance.organization_id == actor.organization_id,
+                    InventoryBalance.branch_id == actor.branch_id,
+                    InventoryBalance.product_id == product.id
+                ).with_for_update())
+                if not balance:
+                    balance = InventoryBalance(organization_id=actor.organization_id, branch_id=actor.branch_id, product_id=product.id, quantity=0)
+                    db.add(balance)
+                    db.flush()
+                next_quantity = balance.quantity + event.quantity_delta
+                if next_quantity < 0:
+                    raise HTTPException(409, f"Insufficient stock for {product.name}; reconcile before retrying")
+                balance.quantity = next_quantity
+                db.add(InventoryMovement(
+                    organization_id=actor.organization_id, branch_id=actor.branch_id,
+                    product_id=product.id, movement_type=event.movement_type,
+                    quantity_delta=event.quantity_delta, reference_type="offline_stockbook",
+                    actor_user_id=actor.user_id, note=event.note,
+                    client_event_id=event.event_id, occurred_at=event.occurred_at
+                ))
+                db.flush()
+                results.append({"event_id": event.event_id, "status": "accepted"})
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(409, "Offline stock batch could not be committed; no events were applied")
+    return {"accepted": sum(1 for item in results if item["status"] == "accepted"), "results": results}
 
 @app.get(settings.api_v1_prefix + "/dashboard/summary")
 def dashboard_summary(db: Session = Depends(get_db), actor: Actor = Depends(current_actor)):
