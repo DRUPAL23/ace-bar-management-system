@@ -109,8 +109,8 @@ def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_
             for event in payload.movements:
                 existing = db.scalar(select(InventoryMovement).where(InventoryMovement.client_event_id == event.event_id))
                 if existing:
-                    if existing.organization_id != actor.organization_id or existing.branch_id != actor.branch_id:
-                        raise HTTPException(409, "Offline event ID belongs to another branch")
+                    if existing.organization_id != actor.organization_id or existing.branch_id != actor.branch_id or existing.product_id != event.product_id or existing.movement_type != event.movement_type or existing.quantity_delta != event.quantity_delta:
+                        raise HTTPException(409, "Offline event ID was already used for a different movement")
                     results.append({"event_id": event.event_id, "status": "duplicate"})
                     continue
                 product = db.scalar(select(Product).where(
@@ -122,6 +122,8 @@ def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_
                     raise HTTPException(404, f"Product not found for event {event.event_id}")
                 if event.quantity_delta == 0:
                     raise HTTPException(422, f"Movement quantity cannot be zero: {event.event_id}")
+                if event.movement_type in ("purchase_receipt", "adjustment", "opening_balance") and actor.role not in ("owner", "business_owner", "manager"):
+                    raise HTTPException(403, "Only an owner or manager can receive, open or adjust stock")
                 if event.movement_type in ("purchase_receipt", "opening_balance") and event.quantity_delta < 0:
                     raise HTTPException(422, "Receipts and opening balances must increase stock")
                 if event.movement_type in ("stock_issue", "wastage") and event.quantity_delta > 0:
