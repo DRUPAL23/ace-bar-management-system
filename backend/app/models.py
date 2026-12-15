@@ -68,6 +68,7 @@ class InventoryBalance(Base):
 
 class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
+    __table_args__ = (UniqueConstraint("client_event_id", name="uq_inventory_movements_client_event_id"),)
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=uid)
     organization_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("organizations.id"), nullable=False, index=True)
     branch_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("branches.id"), nullable=False, index=True)
@@ -78,7 +79,7 @@ class InventoryMovement(Base):
     reference_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False))
     actor_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
     note: Mapped[str | None] = mapped_column(Text)
-    client_event_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True)
+    client_event_id: Mapped[str | None] = mapped_column(String(36))
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
