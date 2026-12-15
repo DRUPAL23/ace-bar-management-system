@@ -10,10 +10,10 @@ depends_on = None
 def upgrade():
     op.add_column("inventory_movements", sa.Column("client_event_id", sa.String(length=36), nullable=True))
     op.add_column("inventory_movements", sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=True))
-    op.create_index("uq_inventory_movements_client_event_id", "inventory_movements", ["client_event_id"], unique=True)
+    op.create_unique_constraint("uq_inventory_movements_client_event_id", "inventory_movements", ["client_event_id"])
     op.execute("UPDATE inventory_movements SET occurred_at = created_at WHERE occurred_at IS NULL")
 
 def downgrade():
-    op.drop_index("uq_inventory_movements_client_event_id", table_name="inventory_movements")
+    op.drop_constraint("uq_inventory_movements_client_event_id", "inventory_movements", type_="unique")
     op.drop_column("inventory_movements", "occurred_at")
     op.drop_column("inventory_movements", "client_event_id")
