@@ -2,6 +2,7 @@ export type CachedProduct = {
   id: string; sku: string; name: string; bottle_size_ml: number | null;
   serving_size_ml?: number | null; selling_price?: string; serving_price?: string;
 };
+export type CachedBalance = { product_id: string; quantity: string };
 export type StockMovement = {
   event_id: string; product_id: string;
   movement_type: "purchase_receipt" | "stock_issue" | "wastage" | "adjustment" | "opening_balance";
@@ -9,15 +10,17 @@ export type StockMovement = {
   occurred_at: string; sync_status: "pending" | "synced" | "failed";
 };
 const DB_NAME = "ace-abms-stockbook";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const PRODUCTS = "products";
 const MOVEMENTS = "movements";
+const BALANCES = "balances";
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(PRODUCTS)) db.createObjectStore(PRODUCTS, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(BALANCES)) db.createObjectStore(BALANCES, { keyPath: "product_id" });
       if (!db.objectStoreNames.contains(MOVEMENTS)) {
         const store = db.createObjectStore(MOVEMENTS, { keyPath: "event_id" });
         store.createIndex("sync_status", "sync_status", { unique: false });
@@ -82,5 +85,21 @@ export async function markMovement(eventId: string, status: StockMovement["sync_
     request.onsuccess = () => { if (request.result) store.put({ ...request.result, sync_status: status }); };
     tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+
+export async function cacheBalances(items: CachedBalance[]) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(BALANCES, "readwrite");
+    const store = tx.objectStore(BALANCES);
+    items.forEach(item => store.put(item));
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+export async function getBalances(): Promise<CachedBalance[]> {
+  return transaction<CachedBalance[]>(BALANCES, "readonly", (store, done) => {
+    const request = store.getAll(); request.onsuccess = () => done(request.result as CachedBalance[]);
   });
 }
