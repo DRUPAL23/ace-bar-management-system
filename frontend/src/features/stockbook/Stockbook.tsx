@@ -16,6 +16,7 @@ export default function Stockbook({ token, actorId }: Props) {
   const [kind, setKind] = useState<"purchase_receipt"|"stock_issue"|"wastage"|"adjustment"|"opening_balance">("purchase_receipt");
   const [bottles, setBottles] = useState("0");
   const [looseMl, setLooseMl] = useState("0");
+  const [adjustmentDirection, setAdjustmentDirection] = useState<"increase"|"decrease">("increase");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("Ready. New movements are saved on this device first.");
   const [busy, setBusy] = useState(false);
@@ -63,7 +64,7 @@ export default function Stockbook({ token, actorId }: Props) {
     if (!product.bottle_size_ml || product.bottle_size_ml <= 0) { setMessage("This product needs a bottle size before loose quantities can be converted."); return; }
     let delta = bottleQty + mlQty / product.bottle_size_ml;
     if (kind === "stock_issue" || kind === "wastage") delta = -delta;
-    if (kind === "adjustment" && note.trim().startsWith("-")) delta = -delta;
+    if (kind === "adjustment" && adjustmentDirection === "decrease") delta = -delta;
     if ((projected[product.id] || 0) + delta < -0.000001) { setMessage("Insufficient recorded stock. Count and reconcile before issuing."); return; }
     const event: StockMovement = {
       event_id: makeId(), product_id: product.id, movement_type: kind,
@@ -107,6 +108,7 @@ export default function Stockbook({ token, actorId }: Props) {
       <div className="stockbook-card"><h3><ClipboardList size={18}/> Record movement</h3>
         <label>Product<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
         <label>Movement type<select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}><option value="purchase_receipt">Stock received</option><option value="stock_issue">Stock issued</option><option value="wastage">Wastage / breakage</option><option value="adjustment">Adjustment</option><option value="opening_balance">Opening balance</option></select></label>
+        {kind === "adjustment" && <label>Adjustment direction<select value={adjustmentDirection} onChange={e=>setAdjustmentDirection(e.target.value as "increase"|"decrease")}><option value="increase">Increase counted stock</option><option value="decrease">Decrease counted stock</option></select></label>}
         <div className="stockbook-quantity"><label>Full bottles<input inputMode="decimal" type="number" min="0" step="0.001" value={bottles} onChange={e=>setBottles(e.target.value)}/></label><label>Loose quantity (ml)<input inputMode="decimal" type="number" min="0" step="1" value={looseMl} onChange={e=>setLooseMl(e.target.value)}/></label></div>
         <label>Note / reference<input value={note} onChange={e=>setNote(e.target.value)} placeholder="Supplier, shift, reason…"/></label>
         {product && <p className="stockbook-hint">1 bottle = {product.bottle_size_ml || "not set"} ml. Current estimated balance: {fmt(projected[product.id] || 0)} bottle equivalents ({fmt(stockMl(product.id))} ml).</p>}
