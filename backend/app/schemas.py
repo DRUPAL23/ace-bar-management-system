@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -41,3 +42,15 @@ class SaleCreate(BaseModel):
     items: list[SaleLine] = Field(min_length=1)
     discount: Decimal = Field(default=0, ge=0)
     payments: list[PaymentInput] = Field(min_length=1)
+
+
+class OfflineStockMovement(BaseModel):
+    event_id: str = Field(min_length=36, max_length=36)
+    product_id: str
+    movement_type: Literal["purchase_receipt", "stock_issue", "wastage", "adjustment", "opening_balance"]
+    quantity_delta: Decimal
+    note: str | None = Field(default=None, max_length=500)
+    occurred_at: datetime
+
+class OfflineStockSync(BaseModel):
+    movements: list[OfflineStockMovement] = Field(min_length=1, max_length=100)
