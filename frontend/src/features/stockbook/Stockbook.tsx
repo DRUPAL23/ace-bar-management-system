@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Cloud, CloudOff, RefreshCw, Save, ClipboardList } from "lucide-react";
-import { addMovement, cacheProducts, getMovements, getPendingMovements, getProducts, markMovement, type CachedProduct, type StockMovement } from "./offline-db";
+import { addMovement, cacheProducts, cacheBalances, getBalances, getMovements, getPendingMovements, getProducts, markMovement, type CachedProduct, type StockMovement } from "./offline-db";
 import "./stockbook.css";
 
 type Props = { token: string; actorId: string };
@@ -22,8 +22,8 @@ export default function Stockbook({ token, actorId }: Props) {
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const refreshLocal = useCallback(async () => {
-    const [p, m] = await Promise.all([getProducts(), getMovements()]);
-    setProducts(p); setMovements(m); if (!selected && p.length) setSelected(p[0].id);
+    const [p, m, b] = await Promise.all([getProducts(), getMovements(), getBalances()]);
+    setProducts(p); setMovements(m); setBalances(Object.fromEntries(b.map(x => [x.product_id, Number(x.quantity)]))); if (!selected && p.length) setSelected(p[0].id);
   }, [selected]);
   const refreshServer = useCallback(async () => {
     if (!token || !navigator.onLine) return;
@@ -35,7 +35,7 @@ export default function Stockbook({ token, actorId }: Props) {
     if (!pRes.ok || !bRes.ok) throw new Error("Could not refresh server stock data.");
     const p = await pRes.json() as CachedProduct[];
     const b = await bRes.json() as Balance[];
-    await cacheProducts(p);
+    await Promise.all([cacheProducts(p), cacheBalances(b)]);
     setProducts(p);
     setBalances(Object.fromEntries(b.map(x => [x.product_id, Number(x.quantity)])));
     if (!selected && p.length) setSelected(p[0].id);
