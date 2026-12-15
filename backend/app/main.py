@@ -100,7 +100,7 @@ def inventory_balances(db: Session = Depends(get_db), actor: Actor = Depends(cur
 
 
 @app.post(settings.api_v1_prefix + "/inventory/offline-sync")
-def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_db), actor: Actor = Depends(require_roles("business_owner", "manager", "bartender", "cashier"))):
+def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_db), actor: Actor = Depends(require_roles("owner", "business_owner", "manager", "bartender", "cashier"))):
     # One batch is atomic: a rejected event rolls back the entire batch so the client can reconcile safely.
     db.rollback()
     results = []
@@ -109,6 +109,8 @@ def sync_offline_stockbook(payload: OfflineStockSync, db: Session = Depends(get_
             for event in payload.movements:
                 existing = db.scalar(select(InventoryMovement).where(InventoryMovement.client_event_id == event.event_id))
                 if existing:
+                    if existing.organization_id != actor.organization_id or existing.branch_id != actor.branch_id:
+                        raise HTTPException(409, "Offline event ID belongs to another branch")
                     results.append({"event_id": event.event_id, "status": "duplicate"})
                     continue
                 product = db.scalar(select(Product).where(
